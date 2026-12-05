@@ -167,7 +167,7 @@ public sealed class SupabaseScenario : IAsyncDisposable
         var email = Email(kind);
         var password = Password();
         var client = Client();
-        var registered = await Send(client, HttpMethod.Post, "/api/auth/registro", new { correo = email, contrasena = password, nombre = "E2E " + RunId }, HttpStatusCode.Created);
+        var registered = await Send(client, HttpMethod.Post, "/api/auth/registro", new { correo = email, contrasena = password, nombre = "E2E " + RunId, cedula = $"900-{System.Security.Cryptography.RandomNumberGenerator.GetInt32(10_000_000):D7}-0" }, HttpStatusCode.Created);
         var id = registered.GetProperty("usuarioId").GetGuid();
         var normalizedEmail = email.ToLowerInvariant();
         var authId = await Db(db => db.Users.Where(x => x.Id == id && x.Email == normalizedEmail).Select(x => x.AuthId).SingleAsync());

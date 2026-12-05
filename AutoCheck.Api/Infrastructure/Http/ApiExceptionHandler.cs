@@ -28,7 +28,12 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
             await Results.Json(new { respuesta = error.Status == 503 ? AutoCheck.Api.Features.Chatbot.Common.AssistanceSupport.Contingency : error.Message, categoria = "NO_DETERMINADA", codigo = error.Status == 503 ? "SERVICIO_NO_DISPONIBLE" : "SOLICITUD_INVALIDA" }, statusCode: error.Status).ExecuteAsync(httpContext);
             return true;
         }
-        await TypedResults.Problem(statusCode: error.Status, title: error.Message, extensions: new Dictionary<string, object?> { ["codigo"] = error.Code, ["traceId"] = httpContext.TraceIdentifier }).ExecuteAsync(httpContext);
+        var extensions = new Dictionary<string, object?> { ["codigo"] = error.Code, ["traceId"] = httpContext.TraceIdentifier };
+        if (error.Errors is not null)
+        {
+            extensions["errors"] = error.Errors;
+        }
+        await TypedResults.Problem(statusCode: error.Status, title: error.Message, extensions: extensions).ExecuteAsync(httpContext);
         return true;
     }
 }

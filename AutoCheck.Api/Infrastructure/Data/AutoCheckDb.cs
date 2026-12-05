@@ -51,6 +51,10 @@ public sealed class AutoCheckDb(DbContextOptions<AutoCheckDb> options, IHttpCont
         modelBuilder.Entity<AuditEvent>().HasIndex(x => new { x.At, x.Id });
         modelBuilder.Entity<UserAccount>().HasIndex(x => x.AuthId).IsUnique();
         modelBuilder.Entity<UserAccount>().HasIndex(x => x.Email).IsUnique();
+        modelBuilder.Entity<UserAccount>().HasIndex(x => x.Cedula).IsUnique();
+        modelBuilder.Entity<UserAccount>().Property(x => x.Cedula).HasMaxLength(13);
+        modelBuilder.Entity<UserAccount>().ToTable(table => table.HasCheckConstraint("valid_cedula",
+            """ "Cedula" ~ '^[0-9]{3}-[0-9]{7}-[0-9]$' """.Trim()));
         modelBuilder.Entity<UserAccount>().Property(x => x.Email).HasMaxLength(254);
         modelBuilder.Entity<UserAccount>().HasOne<Center>().WithMany().HasForeignKey(x => x.CenterId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<AccountLock>().HasKey(x => x.Email);

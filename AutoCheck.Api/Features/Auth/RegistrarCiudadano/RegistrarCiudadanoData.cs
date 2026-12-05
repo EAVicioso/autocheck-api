@@ -16,12 +16,24 @@ public sealed class Data(AutoCheckDb db, TimeProvider clock) : IData
             throw ApiContract.Conflict(ApiErrorCode.CorreoExistente, "El correo ya está registrado.");
         }
 
+        // Serialize registrations with the same document before creating an external identity.
+        await db.LockAsync("citizen-id:" + ApiContract.Hash(request.Cedula), ct);
+        if (await db.Users.AnyAsync(x => x.Cedula == request.Cedula, ct))
+        {
+            const string message = "La cédula ya está registrada.";
+            throw new ApiException(409, ApiErrorCode.CedulaExistente, message)
+            {
+                Errors = new Dictionary<string, string[]> { ["cedula"] = [message] }
+            };
+        }
+
         var registered = await createIdentity(ct);
         var account = new UserAccount
         {
             AuthId = registered.AuthId,
             Email = email,
-            Name = request.Nombre.Trim()
+            Name = request.Nombre.Trim(),
+            Cedula = request.Cedula
         };
         db.Users.Add(account);
         db.Audit.Add(new() { ActorId = account.Id, At = clock.GetUtcNow(), Operation = "REGISTRO", Entity = account.Id.ToString(), Outcome = "CREADO", Correlation = http.TraceIdentifier });

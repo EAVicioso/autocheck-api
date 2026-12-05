@@ -49,7 +49,7 @@ public sealed class LifecycleMutationHandlerTests
         var data = Substitute.For<Access.IData>();
         data.Execute(id, Arg.Any<Access.AccessRequest>(), Arg.Any<HttpContext>(), Arg.Any<Action<Access.Snapshot>>(), default).Returns(call =>
         {
-            var user = new UserResponse(id, "admin@example.test", "", "", Roles.Admin, [Permissions.Users], null, true, 1, null);
+            var user = new UserResponse(id, "admin@example.test", "", "", Roles.Admin, [Permissions.Users], null, true, 1, null, null);
             call.Arg<Action<Access.Snapshot>>()(new(user, true, false, true));
             return Task.FromResult((200, (UserResponse?)null, (string?)null));
         });

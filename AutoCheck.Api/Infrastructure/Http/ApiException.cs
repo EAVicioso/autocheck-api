@@ -10,4 +10,5 @@ public sealed class ApiException(int status, string code, string message) : Exce
     public ApiException(int status, ApiErrorCode code, string message) : this(status, code.Wire(), message) { }
     public int Status { get; } = status;
     public string Code { get; } = code;
+    public IReadOnlyDictionary<string, string[]>? Errors { get; init; }
 }

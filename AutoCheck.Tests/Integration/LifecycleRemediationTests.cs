@@ -203,7 +203,7 @@ public sealed class LifecycleRemediationTests : DatabaseTest
             {
                 ("login", new { correo = email, contrasena = "synthetic" }),
                 ("refresh", new { refreshToken = "synthetic-refresh" }),
-                ("registro", new { correo = "new@example.test", contrasena = "Synthetic12345", nombre = "Prueba" })
+                ("registro", new { correo = "new@example.test", contrasena = "Synthetic12345", nombre = "Prueba", cedula = "900-0000004-0" })
             })
             {
                 using var result = await client.PostAsJsonAsync("/api/auth/" + path, body);
