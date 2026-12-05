@@ -62,7 +62,7 @@ public sealed class PasswordResetProviderTests
     {
         using var handler = new AuthResponse(status, Guid.NewGuid());
         using var http = new HttpClient(handler);
-        var error = await Assert.ThrowsAsync<ApiException>(() => Create(http).Register("owner@example.test", "Synthetic12345", default));
+        var error = await Assert.ThrowsAnyAsync<ApiException>(() => Create(http).Register("owner@example.test", "Synthetic12345", default));
         Assert.Equal(expectedStatus, error.Status);
         Assert.DoesNotContain("private-provider-response", error.Message);
     }
@@ -73,7 +73,7 @@ public sealed class PasswordResetProviderTests
         var payload = JsonSerializer.Serialize(new { id = Guid.NewGuid(), identities = Array.Empty<object>() });
         using var handler = new AuthResponse(HttpStatusCode.OK, Guid.NewGuid(), payload);
         using var http = new HttpClient(handler);
-        var error = await Assert.ThrowsAsync<ApiException>(
+        var error = await Assert.ThrowsAnyAsync<ApiException>(
             () => Create(http).Register("owner@example.test", "Synthetic12345", default));
         Assert.Equal(409, error.Status);
         Assert.Equal("CORREO_EXISTENTE", error.Code);

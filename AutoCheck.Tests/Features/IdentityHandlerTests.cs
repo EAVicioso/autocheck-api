@@ -100,7 +100,7 @@ public sealed class IdentityHandlerTests
             var registered = await call.Arg<Func<CancellationToken, Task<ProviderRegistration>>>()(cancellation.Token);
             return new Register.RegistrationResponse(registered.AuthId, "PENDIENTE");
         });
-        _ = await new Register.Handler(data, provider).Execute(new("  User@Example.test  ", "synthetic", " Ana "), new DefaultHttpContext(), cancellation.Token);
+        _ = await new Register.Handler(data, provider).Execute(new("  User@Example.test  ", "synthetic", " Ana ", "900-0000001-0"), new DefaultHttpContext(), cancellation.Token);
         await provider.Received(1).Register("user@example.test", "synthetic", cancellation.Token);
     }
     [Fact]

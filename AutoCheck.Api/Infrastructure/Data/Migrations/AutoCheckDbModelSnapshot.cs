@@ -24,6 +24,32 @@ namespace AutoCheck.Api.Infrastructure.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("AutoCheck.Api.Features.Auth.RegistrarCiudadano.PendingCitizenRegistration", b =>
+                {
+                    b.Property<string>("Cedula")
+                        .HasMaxLength(13)
+                        .HasColumnType("character varying(13)");
+
+                    b.Property<string>("Correlation")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.HasKey("Cedula");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.ToTable("PendingCitizenRegistration", "autocheck");
+                });
+
             modelBuilder.Entity("AutoCheck.Api.Features.Chatbot.Common.GeminiQuotaReservation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -787,6 +813,10 @@ namespace AutoCheck.Api.Infrastructure.Data.Migrations
                     b.Property<Guid>("AuthId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Cedula")
+                        .HasMaxLength(13)
+                        .HasColumnType("character varying(13)");
+
                     b.Property<Guid?>("CenterId")
                         .HasColumnType("uuid");
 
@@ -828,12 +858,19 @@ namespace AutoCheck.Api.Infrastructure.Data.Migrations
                     b.HasIndex("AuthId")
                         .IsUnique();
 
+                    b.HasIndex("Cedula")
+                        .IsUnique()
+                        .HasFilter("\"Cedula\" IS NOT NULL");
+
                     b.HasIndex("CenterId");
 
                     b.HasIndex("Email")
                         .IsUnique();
 
-                    b.ToTable("UserAccount", "autocheck");
+                    b.ToTable("UserAccount", "autocheck", t =>
+                        {
+                            t.HasCheckConstraint("valid_cedula", "\"Cedula\" ~ '^[0-9]{3}-[0-9]{7}-[0-9]$'");
+                        });
                 });
 
             modelBuilder.Entity("AutoCheck.Api.Infrastructure.Data.Vehicle", b =>

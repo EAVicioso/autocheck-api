@@ -7,6 +7,7 @@ using System.Threading.RateLimiting;
 using AutoCheck.Api.Features.Auditorias;
 using AutoCheck.Api.Features.Auth;
 using AutoCheck.Api.Features.Auth.Common;
+using AutoCheck.Api.Features.Auth.RegistrarCiudadano;
 using AutoCheck.Api.Features.Centros;
 using AutoCheck.Api.Features.Centros.Common;
 using AutoCheck.Api.Features.Certificados;
@@ -47,7 +48,7 @@ builder.Services.AddRequestTimeouts(options => options.AddPolicy(AssistanceSuppo
     }
 }));
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
-builder.Services.AddOpenApi(o => o.AddBearerContracts());
+builder.Services.AddOpenApi(o => o.AddBearerContracts().AddRegistrationSchema());
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 builder.Services.AddSingleton<TimeProvider, ServerClock>();
 builder.Services.AddDbContext<AutoCheckDb>((services, o) => o.UseNpgsql(PostgresConnection.Resolve(services.GetRequiredService<IConfiguration>(), migrate)));

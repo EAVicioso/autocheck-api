@@ -11,6 +11,9 @@ public sealed class Validator : AbstractValidator<RegisterRequest>
     {
         RuleFor(x => x.Correo).NotEmpty().EmailAddress().MaximumLength(254);
         RuleFor(x => x.Nombre).NotEmpty().MaximumLength(120);
+        RuleFor(x => x.Cedula).Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage("Indica tu cédula.")
+            .Matches(@"\A[0-9]{3}-[0-9]{7}-[0-9]\z").WithMessage("Escribe la cédula con el formato XXX-XXXXXXX-X.");
         Password(RuleFor(x => x.Contrasena));
     }
 }

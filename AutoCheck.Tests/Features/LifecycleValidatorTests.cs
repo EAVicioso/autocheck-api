@@ -14,7 +14,7 @@ public sealed class LifecycleValidatorTests
     [InlineData("12345678")]
     public async Task RegistrationRejectsInvalidPasswords(string password)
     {
-        var result = await new Register.Validator().ValidateAsync(new Register.RegisterRequest("nuevo@example.test", password, "Ana"));
+        var result = await new Register.Validator().ValidateAsync(new Register.RegisterRequest("nuevo@example.test", password, "Ana", "900-0000001-0"));
         Assert.False(result.IsValid);
     }
     [Fact]

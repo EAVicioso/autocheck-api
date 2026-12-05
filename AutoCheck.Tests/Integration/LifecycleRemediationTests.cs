@@ -203,7 +203,13 @@ public sealed class LifecycleRemediationTests : DatabaseTest
             {
                 ("login", new { correo = email, contrasena = "synthetic" }),
                 ("refresh", new { refreshToken = "synthetic-refresh" }),
-                ("registro", new { correo = "new@example.test", contrasena = "Synthetic12345", nombre = "Prueba" })
+                ("registro", new
+                {
+                    correo = throwsTimeout ? "new-timeout@example.test" : "new-408@example.test",
+                    contrasena = "Synthetic12345",
+                    nombre = "Prueba",
+                    cedula = throwsTimeout ? "900-0000009-0" : "900-0000004-0"
+                })
             })
             {
                 using var result = await client.PostAsJsonAsync("/api/auth/" + path, body);
@@ -213,6 +219,31 @@ public sealed class LifecycleRemediationTests : DatabaseTest
             }
         }
         Assert.Equal(2, await WithDb(db => db.AccountLocks.Where(x => x.Email == email).Select(x => x.Failures).SingleAsync()));
+    }
+
+    [IntegrationFact]
+    public async Task DefinitiveSignupRejectionReleasesTheDocumentForRetry()
+    {
+        using var http = new HttpClient(new UnavailableAuth(false, HttpStatusCode.BadRequest));
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Supabase:Url"] = "https://example.test",
+            ["Supabase:PublishableKey"] = "synthetic"
+        }).Build();
+        using var rejectedApp = App.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IIdentityProvider>();
+            services.AddSingleton<IIdentityProvider>(new SupabaseIdentity(http, config));
+        }));
+        using var rejectedClient = rejectedApp.CreateClient();
+        using var client = App.CreateClient();
+
+        var request = new { correo = "rechazado@example.test", contrasena = "Abc12345", nombre = "Prueba", cedula = "900-0000010-0" };
+        using var rejection = await rejectedClient.PostAsJsonAsync("/api/auth/registro", request);
+        Assert.Equal(HttpStatusCode.BadRequest, rejection.StatusCode);
+        using var retry = await client.PostAsJsonAsync("/api/auth/registro",
+            request with { correo = "reintento@example.test" });
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
     }
 
     [IntegrationFact]
@@ -311,9 +342,9 @@ public sealed class LifecycleRemediationTests : DatabaseTest
         return true;
     });
 
-    private sealed class UnavailableAuth(bool throwsTimeout) : HttpMessageHandler
+    private sealed class UnavailableAuth(bool throwsTimeout, HttpStatusCode status = HttpStatusCode.RequestTimeout) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            throwsTimeout ? Task.FromException<HttpResponseMessage>(new TimeoutException()) : Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestTimeout));
+            throwsTimeout ? Task.FromException<HttpResponseMessage>(new TimeoutException()) : Task.FromResult(new HttpResponseMessage(status));
     }
 }

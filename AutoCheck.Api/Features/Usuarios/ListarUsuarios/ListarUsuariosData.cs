@@ -19,7 +19,7 @@ public sealed class Data(AutoCheckDb db, AppActor actor) : IData
             ordered = settings.Descending ? q.OrderByDescending(x => x.Id) : q.OrderBy(x => x.Id);
         }
         var items = await ordered.Skip((settings.Page - 1) * settings.Size).Take(settings.Size)
-            .Select(x => new UserResponse(x.Id, x.Email, x.Name, x.Phone, x.Role, x.Permissions.ToImmutableArray(), x.CenterId, x.Active, x.Version, x.ArchivedAt)).ToArrayAsync(ct);
+            .Select(x => new UserResponse(x.Id, x.Email, x.Name, x.Phone, x.Role, x.Permissions.ToImmutableArray(), x.CenterId, x.Active, x.Version, x.ArchivedAt, x.Cedula)).ToArrayAsync(ct);
         return new(items.ToImmutableArray(), settings.Page, null);
     }
 

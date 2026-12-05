@@ -5,11 +5,11 @@ namespace AutoCheck.Api.Features.Permisos.CambiarAcceso;
 
 public interface IData
 {
-    Task<(int Status, UserResponse? Body, string? Location)> Execute(Guid id, AccessRequest r, HttpContext h, Action<Snapshot> validate, CancellationToken cancellationToken);
+    Task<(int Status, UserMutationResponse? Body, string? Location)> Execute(Guid id, AccessRequest r, HttpContext h, Action<Snapshot> validate, CancellationToken cancellationToken);
 }
 public sealed class Handler(IData data, AppActor actor)
 {
-    public Task<(int Status, UserResponse? Body, string? Location)> Execute(Guid id, AccessRequest r, HttpContext h, CancellationToken cancellationToken)
+    public Task<(int Status, UserMutationResponse? Body, string? Location)> Execute(Guid id, AccessRequest r, HttpContext h, CancellationToken cancellationToken)
     {
         actor.RequirePermission(Permissions.Users);
         if (id == actor.Id)
@@ -30,7 +30,7 @@ public sealed class Handler(IData data, AppActor actor)
             throw ApiContract.Conflict(ApiErrorCode.UltimoAdministrador, "Debe conservarse un administrador global activo.");
         }
     }
-    private void AuthorizeScope(UserResponse user, AccessRequest request)
+    private void AuthorizeScope(UserMutationResponse user, AccessRequest request)
     {
         if (actor.CenterId is null)
         {
@@ -42,7 +42,7 @@ public sealed class Handler(IData data, AppActor actor)
             AppActor.Deny();
         }
     }
-    private static void ValidateAssignment(UserResponse user, AccessRequest request, Snapshot state)
+    private static void ValidateAssignment(UserMutationResponse user, AccessRequest request, Snapshot state)
     {
         if (!state.CenterValid || (request.Rol == Roles.Inspector && request.CentroId == null))
         {

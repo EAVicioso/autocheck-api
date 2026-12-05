@@ -7,5 +7,5 @@ namespace AutoCheck.Api.Features.Usuarios.Common;
 
 public static class UserSupport
 {
-    public static UserResponse Response(UserAccount u) => new(u.Id, u.Email, u.Name, u.Phone, u.Role, u.Permissions.ToImmutableArray(), u.CenterId, u.Active, u.Version, u.ArchivedAt);
+    public static UserMutationResponse Response(UserAccount u) => new(u.Id, u.Email, u.Name, u.Phone, u.Role, u.Permissions.ToImmutableArray(), u.CenterId, u.Active, u.Version, u.ArchivedAt);
 }

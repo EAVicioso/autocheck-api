@@ -1,4 +1,4 @@
-"""Keep CI strict while permitting the specific SRS 1.1 QR response correction."""
+"""Keep CI strict while permitting reviewed changes to QR and citizen registration."""
 import json
 import subprocess
 import sys
@@ -19,14 +19,22 @@ if result.returncode != 1:
 
 changes = json.loads(result.stdout)
 errors = [change for change in changes if change["level"] >= 3]
-approved = (
-    len(errors) == 1
-    and errors[0]["id"] == "response-required-property-removed"
-    and errors[0]["operation"] == "GET"
-    and errors[0]["operationId"] == "VerificarCertificado"
-    and errors[0]["path"] == "/api/certificados/{id}/verificacion"
-    and errors[0]["text"] == "removed the required property `integridad` from the response with the `200` status"
-)
+approved_changes = {
+    (
+        "response-required-property-removed", "GET", "VerificarCertificado",
+        "/api/certificados/{id}/verificacion",
+        "removed the required property `integridad` from the response with the `200` status",
+    ),
+    (
+        "new-required-request-property", "POST", "RegistrarCiudadano", "/api/auth/registro",
+        "added the new required request property `cedula`",
+    ),
+}
+observed = {
+    tuple(change[key] for key in ("id", "operation", "operationId", "path", "text"))
+    for change in errors
+}
+approved = len(errors) == len(observed) and bool(observed) and observed <= approved_changes
 if approved:
-    print("Approved RF-CER-01 / PA-07a correction: remove the extra public QR field.")
+    print("Approved contract changes: QR public fields and coordinated citizen registration.")
 sys.exit(0 if approved else 1)

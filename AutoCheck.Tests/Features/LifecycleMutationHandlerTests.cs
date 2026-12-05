@@ -36,7 +36,7 @@ public sealed class LifecycleMutationHandlerTests
         data.Execute(Arg.Any<Profile.ProfileRequest>(), Arg.Any<HttpContext>(), Arg.Any<Action<Profile.Snapshot>>(), default).Returns(call =>
         {
             call.Arg<Action<Profile.Snapshot>>()(new(2, null));
-            return Task.FromResult((200, (UserResponse?)null, (string?)null));
+            return Task.FromResult((200, (UserMutationResponse?)null, (string?)null));
         });
         var error = await Assert.ThrowsAsync<ApiException>(() => new Profile.Handler(data).Execute(new("Ana", "", 1), new DefaultHttpContext(), default));
         Assert.Equal("VERSION_DESACTUALIZADA", error.Code);
@@ -49,9 +49,9 @@ public sealed class LifecycleMutationHandlerTests
         var data = Substitute.For<Access.IData>();
         data.Execute(id, Arg.Any<Access.AccessRequest>(), Arg.Any<HttpContext>(), Arg.Any<Action<Access.Snapshot>>(), default).Returns(call =>
         {
-            var user = new UserResponse(id, "admin@example.test", "", "", Roles.Admin, [Permissions.Users], null, true, 1, null);
+            var user = new UserMutationResponse(id, "admin@example.test", "", "", Roles.Admin, [Permissions.Users], null, true, 1, null);
             call.Arg<Action<Access.Snapshot>>()(new(user, true, false, true));
-            return Task.FromResult((200, (UserResponse?)null, (string?)null));
+            return Task.FromResult((200, (UserMutationResponse?)null, (string?)null));
         });
         var request = new Access.AccessRequest(Roles.Citizen, [], null, true, 1);
         var error = await Assert.ThrowsAsync<ApiException>(() => new Access.Handler(data, actor).Execute(id, request, new DefaultHttpContext(), default));

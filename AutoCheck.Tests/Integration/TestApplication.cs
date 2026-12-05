@@ -68,6 +68,7 @@ public sealed class FakeIdentity : IIdentityProvider
 {
     public const string JwtKey = "autocheck-isolated-tests-only-signing-key-0123456789";
     public Dictionary<string, (Guid Id, string Password)> Accounts { get; } = [];
+    public Func<CancellationToken, Task>? AfterRegister { get; set; }
     public Func<CancellationToken, Task>? BeforeReset { get; set; }
     public Func<CancellationToken, Task>? AfterReset { get; set; }
     public Func<Task>? AfterLogin { get; set; }
@@ -77,11 +78,15 @@ public sealed class FakeIdentity : IIdentityProvider
     public bool LogoutUnavailable { get; set; }
 
     public static string Token(Guid authId, Guid sessionId, string role = "authenticated") => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(issuer: "https://example.test/auth/v1", audience: "authenticated", claims: [new("sub", authId.ToString()), new("session_id", sessionId.ToString()), new("role", role)], expires: TimeProvider.System.GetUtcNow().UtcDateTime.AddHours(1), signingCredentials: new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(JwtKey)), SecurityAlgorithms.HmacSha256)));
-    public Task<ProviderRegistration> Register(string email, string password, CancellationToken ct)
+    public async Task<ProviderRegistration> Register(string email, string password, CancellationToken ct)
     {
         var id = Guid.NewGuid();
         Accounts.Add(email, (id, password));
-        return Task.FromResult(new ProviderRegistration(id, false));
+        if (AfterRegister is not null)
+        {
+            await AfterRegister(ct);
+        }
+        return new ProviderRegistration(id, false);
     }
 
     public async Task<ProviderSession?> Login(string email, string password, CancellationToken ct)

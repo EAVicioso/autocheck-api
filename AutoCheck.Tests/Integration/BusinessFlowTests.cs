@@ -34,20 +34,153 @@ public partial class BusinessFlowTests : DatabaseTest
     public async Task PA01RegistrationValidatesAndPreventsDuplicateAccounts()
     {
         using var anonymous = App.CreateClient();
-        var invalid = await anonymous.PostAsJsonAsync("/api/auth/registro", new { correo = "nuevo@example.test", contrasena = "abcdefgh", nombre = "Prueba" });
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        var valid = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro", new { correo = "nuevo@example.test", contrasena = "Abc12345", nombre = "Prueba" }), HttpStatusCode.Created);
+        const string cedula = "900-0000001-0";
+        const string correo = "nuevo@example.test";
+        const string contrasena = "Abc12345";
+        var missing = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro",
+            new { correo, contrasena, nombre = "Prueba" }), HttpStatusCode.BadRequest);
+        Assert.True(missing.GetProperty("errors").TryGetProperty("Cedula", out _));
+        foreach (var documento in new object?[] { null, "", "90000000010", "９００-0000001-0", cedula + "\n", 90000000010L, new { value = cedula } })
+        {
+            var invalid = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro",
+                new { correo, contrasena, nombre = "Prueba", cedula = documento }), HttpStatusCode.BadRequest);
+            Assert.True(invalid.GetProperty("errors").TryGetProperty("Cedula", out _));
+        }
+        var invalidPassword = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro",
+            new { correo, contrasena = "abcdefgh", nombre = "Prueba", cedula }), HttpStatusCode.BadRequest);
+        Assert.True(invalidPassword.GetProperty("errors").TryGetProperty("Contrasena", out _));
+        Assert.False(App.Identity.Accounts.ContainsKey(correo));
+
+        var request = new { correo, contrasena, nombre = "Prueba", cedula };
+        var valid = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.Created);
         Assert.Equal("ACTIVA", valid.GetProperty("estado").GetString());
-        Assert.Equal(HttpStatusCode.Conflict, (await anonymous.PostAsJsonAsync("/api/auth/registro", new { correo = "nuevo@example.test", contrasena = "Abc12345", nombre = "Prueba" })).StatusCode);
-        var login = await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { correo = "nuevo@example.test", contrasena = "Abc12345" }));
-        Assert.False(string.IsNullOrEmpty(login.GetProperty("accessToken").GetString()));
+        var userId = valid.GetProperty("usuarioId").GetGuid();
+        var detailRoute = $"/api/usuarios/{userId}";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(detailRoute)).StatusCode);
+        Assert.Equal(cedula, (await Json(await Administrator.GetAsync(detailRoute))).GetProperty("cedula").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await Citizen.GetAsync(detailRoute)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Inspector.GetAsync(detailRoute)).StatusCode);
+        await Json(await anonymous.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.Conflict);
+
+        var duplicate = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro",
+            request with { correo = "duplicado@example.test" }), HttpStatusCode.Conflict);
+        Assert.Equal("CEDULA_EXISTENTE", duplicate.GetProperty("codigo").GetString());
+        Assert.True(duplicate.GetProperty("errors").TryGetProperty("cedula", out _));
+        Assert.Equal(1, await WithDb(db => db.Users.CountAsync(user => user.Cedula == cedula)));
+        Assert.False(App.Identity.Accounts.ContainsKey("duplicado@example.test"));
+
+        var login = await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { correo, contrasena }));
+        anonymous.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", login.GetProperty("accessToken").GetString());
+        Assert.Equal(cedula, (await Json(await anonymous.GetAsync("/api/usuarios/me"))).GetProperty("cedula").GetString());
+        var profile = await Json(await anonymous.PatchAsJsonAsync("/api/usuarios/me",
+            new { nombre = "Prueba", celular = "8095551234", version = 1 }));
+        Assert.False(profile.TryGetProperty("cedula", out _));
+        var accessRoute = detailRoute + "/acceso";
+        var access = await Json(await Administrator.GetAsync(accessRoute));
+        Assert.False(access.TryGetProperty("cedula", out _));
+        var accessUpdate = await Json(await Administrator.PatchAsJsonAsync(accessRoute,
+            new { rol = "Ciudadano", permisos = Array.Empty<string>(), activo = true }));
+        Assert.False(accessUpdate.TryGetProperty("cedula", out _));
+        var list = await Json(await Administrator.GetAsync("/api/usuarios"));
+        Assert.Contains(list.GetProperty("items").EnumerateArray(), user => user.GetProperty("cedula").GetString() == cedula);
+        await WithDb(db => db.Users.Where(x => x.Id == AdminId).ExecuteUpdateAsync(
+            changes => changes.SetProperty(x => x.CenterId, CenterId)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Administrator.GetAsync(detailRoute)).StatusCode);
+        var scopedList = await Json(await Administrator.GetAsync("/api/usuarios"));
+        Assert.DoesNotContain(scopedList.GetProperty("items").EnumerateArray(), user => user.GetProperty("id").GetGuid() == userId);
+        Assert.Equal(JsonValueKind.Null, (await Json(await Citizen.GetAsync("/api/usuarios/me"))).GetProperty("cedula").ValueKind);
+        Assert.Equal(HttpStatusCode.Forbidden, (await anonymous.GetAsync("/api/usuarios")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anonymous.PostAsJsonAsync("/api/auth/login", new { correo, contrasena, cedula })).StatusCode);
+    }
+
+    [IntegrationFact]
+    public async Task ConcurrentCitizenRegistrationsCreateOneIdentityForTheSameCedula()
+    {
+        using var anonymous = App.CreateClient();
+        const string cedula = "900-0000003-0";
+        var emails = new[] { "primero@example.test", "segundo@example.test" };
+        var responses = await Task.WhenAll(emails.Select(correo => anonymous.PostAsJsonAsync("/api/auth/registro",
+            new { correo, contrasena = "Abc12345", nombre = "Ciudadano", cedula })));
+        try
+        {
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+            var conflict = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+            var problem = await Json(conflict, HttpStatusCode.Conflict);
+            Assert.Equal("CEDULA_EXISTENTE", problem.GetProperty("codigo").GetString());
+            Assert.NotEmpty(problem.GetProperty("errors").GetProperty("cedula").EnumerateArray());
+            Assert.Single(emails, App.Identity.Accounts.ContainsKey);
+            Assert.Equal(1, await WithDb(db => db.Users.CountAsync(user => user.Cedula == cedula)));
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    [IntegrationFact]
+    public async Task UncertainRegistrationKeepsTheDocumentReserved()
+    {
+        using var client = App.CreateClient();
+        const string cedula = "900-0000005-0";
+        var request = new { correo = "incierto@example.test", contrasena = "Abc12345", nombre = "Prueba", cedula };
+        App.Identity.AfterRegister = _ => throw new TimeoutException();
+
+        await Json(await client.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.ServiceUnavailable);
+        Assert.True(App.Identity.Accounts.ContainsKey(request.correo));
+        Assert.Equal(0, await WithDb(db => db.Users.CountAsync(x => x.Cedula == cedula)));
+
+        App.Identity.AfterRegister = null;
+        var conflict = await Json(await client.PostAsJsonAsync("/api/auth/registro",
+            request with { correo = "otro-intento@example.test" }), HttpStatusCode.Conflict);
+        Assert.Equal("CEDULA_EXISTENTE", conflict.GetProperty("codigo").GetString());
+        Assert.NotEmpty(conflict.GetProperty("errors").GetProperty("cedula").EnumerateArray());
+        Assert.False(App.Identity.Accounts.ContainsKey("otro-intento@example.test"));
+
+        await Json(await client.PostAsJsonAsync("/api/auth/login", new { request.correo, request.contrasena }),
+            HttpStatusCode.ServiceUnavailable);
+        Assert.Equal(0, await WithDb(db => db.Users.CountAsync(x => x.Email == request.correo)));
+    }
+
+    [IntegrationFact]
+    public async Task CedulaIndexConflictReturnsFieldErrorEvenForAnArchivedAccount()
+    {
+        using var client = App.CreateClient();
+        const string cedula = "900-0000006-0";
+        App.Identity.AfterRegister = async _ =>
+        {
+            await WithDb(async db =>
+            {
+                // Simulate an authoritative PostgreSQL import that does not use the API lock.
+                var citizen = await db.Users.SingleAsync(x => x.Id == CitizenId);
+                citizen.Cedula = cedula;
+                citizen.Active = false;
+                citizen.ArchivedAt = App.Clock.Now;
+                return await db.SaveChangesAsync();
+            });
+        };
+
+        var request = new { correo = "conflicto@example.test", contrasena = "Abc12345", nombre = "Prueba", cedula };
+        var conflict = await Json(await client.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.Conflict);
+        Assert.Equal("CEDULA_EXISTENTE", conflict.GetProperty("codigo").GetString());
+        var errors = conflict.GetProperty("errors").GetProperty("cedula");
+        Assert.NotEmpty(errors.EnumerateArray());
+        Assert.DoesNotContain(cedula, conflict.GetRawText());
+
+        var duplicate = await Json(await client.PostAsJsonAsync("/api/auth/registro",
+            request with { correo = "otro-importado@example.test" }), HttpStatusCode.Conflict);
+        Assert.Equal("CEDULA_EXISTENTE", duplicate.GetProperty("codigo").GetString());
+        Assert.False(App.Identity.Accounts.ContainsKey("otro-importado@example.test"));
+        Assert.Equal(CitizenId, await WithDb(db => db.Users.Where(x => x.Cedula == cedula).Select(x => x.Id).SingleAsync()));
     }
 
     [IntegrationFact]
     public async Task PA10OtherOwnerCannotReadHistoryEvenWithSpoofedAdminJWTRole()
     {
         using var anonymous = App.CreateClient();
-        await Json(await anonymous.PostAsJsonAsync("/api/auth/registro", new { correo = "otro@example.test", contrasena = "Abc12345", nombre = "Otro" }), HttpStatusCode.Created);
+        await Json(await anonymous.PostAsJsonAsync("/api/auth/registro", new { correo = "otro@example.test", contrasena = "Abc12345", nombre = "Otro", cedula = "900-0000002-0" }), HttpStatusCode.Created);
         var login = await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { correo = "otro@example.test", contrasena = "Abc12345" }));
         anonymous.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", login.GetProperty("accessToken").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await anonymous.GetAsync($"/api/vehiculos/{VehicleId}/historial")).StatusCode);

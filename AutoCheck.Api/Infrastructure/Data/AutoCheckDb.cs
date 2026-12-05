@@ -1,11 +1,14 @@
 // AutoCheck / INTEC | SRS 1.1 | Source history: Git.
 
 // AutoCheck academic prototype, SRS 1.1; RD-04, RF-INS-01, RS-03.
+using AutoCheck.Api.Features.Auth.RegistrarCiudadano;
+
 namespace AutoCheck.Api.Infrastructure.Data;
 
 public sealed class AutoCheckDb(DbContextOptions<AutoCheckDb> options, IHttpContextAccessor? accessor = null) : DbContext(options)
 {
     public DbSet<UserAccount> Users => Set<UserAccount>();
+    internal DbSet<PendingCitizenRegistration> PendingCitizenRegistrations => Set<PendingCitizenRegistration>();
     public DbSet<AccountLock> AccountLocks => Set<AccountLock>();
     public DbSet<AppSession> Sessions => Set<AppSession>();
     public DbSet<PasswordResetOperation> PasswordResets => Set<PasswordResetOperation>();
@@ -51,6 +54,18 @@ public sealed class AutoCheckDb(DbContextOptions<AutoCheckDb> options, IHttpCont
         modelBuilder.Entity<AuditEvent>().HasIndex(x => new { x.At, x.Id });
         modelBuilder.Entity<UserAccount>().HasIndex(x => x.AuthId).IsUnique();
         modelBuilder.Entity<UserAccount>().HasIndex(x => x.Email).IsUnique();
+        modelBuilder.Entity<PendingCitizenRegistration>(registration =>
+        {
+            registration.ToTable("PendingCitizenRegistration");
+            registration.HasKey(x => x.Cedula);
+            registration.Property(x => x.Cedula).HasMaxLength(13);
+            registration.Property(x => x.Email).HasMaxLength(254);
+            registration.HasIndex(x => x.Email).IsUnique();
+        });
+        modelBuilder.Entity<UserAccount>().HasIndex(x => x.Cedula).IsUnique().HasFilter("\"Cedula\" IS NOT NULL");
+        modelBuilder.Entity<UserAccount>().Property(x => x.Cedula).HasMaxLength(13);
+        modelBuilder.Entity<UserAccount>().ToTable(table => table.HasCheckConstraint("valid_cedula",
+            """ "Cedula" ~ '^[0-9]{3}-[0-9]{7}-[0-9]$' """.Trim()));
         modelBuilder.Entity<UserAccount>().Property(x => x.Email).HasMaxLength(254);
         modelBuilder.Entity<UserAccount>().HasOne<Center>().WithMany().HasForeignKey(x => x.CenterId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<AccountLock>().HasKey(x => x.Email);

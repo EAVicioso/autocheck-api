@@ -5,6 +5,7 @@ namespace AutoCheck.Api.Infrastructure.Data;
 
 public sealed class UserAccount
 {
+    public string? Cedula { get; set; }
     public long Version { get; set; } = 1;
     public DateTimeOffset? ArchivedAt { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
