@@ -54,6 +54,12 @@ public partial class BusinessFlowTests : DatabaseTest
         var request = new { correo, contrasena, nombre = "Prueba", cedula };
         var valid = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.Created);
         Assert.Equal("ACTIVA", valid.GetProperty("estado").GetString());
+        var userId = valid.GetProperty("usuarioId").GetGuid();
+        var detailRoute = $"/api/usuarios/{userId}";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(detailRoute)).StatusCode);
+        Assert.Equal(cedula, (await Json(await Administrator.GetAsync(detailRoute))).GetProperty("cedula").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await Citizen.GetAsync(detailRoute)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Inspector.GetAsync(detailRoute)).StatusCode);
         await Json(await anonymous.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.Conflict);
 
         var duplicate = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro",
@@ -66,8 +72,22 @@ public partial class BusinessFlowTests : DatabaseTest
         var login = await Json(await anonymous.PostAsJsonAsync("/api/auth/login", new { correo, contrasena }));
         anonymous.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", login.GetProperty("accessToken").GetString());
         Assert.Equal(cedula, (await Json(await anonymous.GetAsync("/api/usuarios/me"))).GetProperty("cedula").GetString());
+        var profile = await Json(await anonymous.PatchAsJsonAsync("/api/usuarios/me",
+            new { nombre = "Prueba", celular = "8095551234", version = 1 }));
+        Assert.False(profile.TryGetProperty("cedula", out _));
+        var accessRoute = detailRoute + "/acceso";
+        var access = await Json(await Administrator.GetAsync(accessRoute));
+        Assert.False(access.TryGetProperty("cedula", out _));
+        var accessUpdate = await Json(await Administrator.PatchAsJsonAsync(accessRoute,
+            new { rol = "Ciudadano", permisos = Array.Empty<string>(), activo = true }));
+        Assert.False(accessUpdate.TryGetProperty("cedula", out _));
         var list = await Json(await Administrator.GetAsync("/api/usuarios"));
         Assert.Contains(list.GetProperty("items").EnumerateArray(), user => user.GetProperty("cedula").GetString() == cedula);
+        await WithDb(db => db.Users.Where(x => x.Id == AdminId).ExecuteUpdateAsync(
+            changes => changes.SetProperty(x => x.CenterId, CenterId)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Administrator.GetAsync(detailRoute)).StatusCode);
+        var scopedList = await Json(await Administrator.GetAsync("/api/usuarios"));
+        Assert.DoesNotContain(scopedList.GetProperty("items").EnumerateArray(), user => user.GetProperty("id").GetGuid() == userId);
         Assert.Equal(JsonValueKind.Null, (await Json(await Citizen.GetAsync("/api/usuarios/me"))).GetProperty("cedula").ValueKind);
         Assert.Equal(HttpStatusCode.Forbidden, (await anonymous.GetAsync("/api/usuarios")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await anonymous.PostAsJsonAsync("/api/auth/login", new { correo, contrasena, cedula })).StatusCode);
