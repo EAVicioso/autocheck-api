@@ -37,12 +37,20 @@ public partial class BusinessFlowTests : DatabaseTest
         const string cedula = "900-0000001-0";
         const string correo = "nuevo@example.test";
         const string contrasena = "Abc12345";
-        foreach (var documento in new[] { null, "90000000010", "９００-0000001-0" })
+        var missing = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro",
+            new { correo, contrasena, nombre = "Prueba" }), HttpStatusCode.BadRequest);
+        Assert.True(missing.GetProperty("errors").TryGetProperty("Cedula", out _));
+        foreach (var documento in new object?[] { null, "", "90000000010", "９００-0000001-0", cedula + "\n", 90000000010L, new { value = cedula } })
         {
             var invalid = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro",
                 new { correo, contrasena, nombre = "Prueba", cedula = documento }), HttpStatusCode.BadRequest);
             Assert.True(invalid.GetProperty("errors").TryGetProperty("Cedula", out _));
         }
+        var invalidPassword = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro",
+            new { correo, contrasena = "abcdefgh", nombre = "Prueba", cedula }), HttpStatusCode.BadRequest);
+        Assert.True(invalidPassword.GetProperty("errors").TryGetProperty("Contrasena", out _));
+        Assert.False(App.Identity.Accounts.ContainsKey(correo));
+
         var request = new { correo, contrasena, nombre = "Prueba", cedula };
         var valid = await Json(await anonymous.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.Created);
         Assert.Equal("ACTIVA", valid.GetProperty("estado").GetString());
@@ -77,7 +85,9 @@ public partial class BusinessFlowTests : DatabaseTest
         {
             Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
             var conflict = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
-            Assert.Equal("CEDULA_EXISTENTE", (await Json(conflict, HttpStatusCode.Conflict)).GetProperty("codigo").GetString());
+            var problem = await Json(conflict, HttpStatusCode.Conflict);
+            Assert.Equal("CEDULA_EXISTENTE", problem.GetProperty("codigo").GetString());
+            Assert.NotEmpty(problem.GetProperty("errors").GetProperty("cedula").EnumerateArray());
             Assert.Single(emails, App.Identity.Accounts.ContainsKey);
             Assert.Equal(1, await WithDb(db => db.Users.CountAsync(user => user.Cedula == cedula)));
         }
@@ -88,6 +98,62 @@ public partial class BusinessFlowTests : DatabaseTest
                 response.Dispose();
             }
         }
+    }
+
+    [IntegrationFact]
+    public async Task UncertainRegistrationKeepsTheDocumentReserved()
+    {
+        using var client = App.CreateClient();
+        const string cedula = "900-0000005-0";
+        var request = new { correo = "incierto@example.test", contrasena = "Abc12345", nombre = "Prueba", cedula };
+        App.Identity.AfterRegister = _ => throw new TimeoutException();
+
+        await Json(await client.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.ServiceUnavailable);
+        Assert.True(App.Identity.Accounts.ContainsKey(request.correo));
+        Assert.Equal(0, await WithDb(db => db.Users.CountAsync(x => x.Cedula == cedula)));
+
+        App.Identity.AfterRegister = null;
+        var conflict = await Json(await client.PostAsJsonAsync("/api/auth/registro",
+            request with { correo = "otro-intento@example.test" }), HttpStatusCode.Conflict);
+        Assert.Equal("CEDULA_EXISTENTE", conflict.GetProperty("codigo").GetString());
+        Assert.NotEmpty(conflict.GetProperty("errors").GetProperty("cedula").EnumerateArray());
+        Assert.False(App.Identity.Accounts.ContainsKey("otro-intento@example.test"));
+
+        await Json(await client.PostAsJsonAsync("/api/auth/login", new { request.correo, request.contrasena }),
+            HttpStatusCode.ServiceUnavailable);
+        Assert.Equal(0, await WithDb(db => db.Users.CountAsync(x => x.Email == request.correo)));
+    }
+
+    [IntegrationFact]
+    public async Task CedulaIndexConflictReturnsFieldErrorEvenForAnArchivedAccount()
+    {
+        using var client = App.CreateClient();
+        const string cedula = "900-0000006-0";
+        App.Identity.AfterRegister = async _ =>
+        {
+            await WithDb(async db =>
+            {
+                // Simulate an authoritative PostgreSQL import that does not use the API lock.
+                var citizen = await db.Users.SingleAsync(x => x.Id == CitizenId);
+                citizen.Cedula = cedula;
+                citizen.Active = false;
+                citizen.ArchivedAt = App.Clock.Now;
+                return await db.SaveChangesAsync();
+            });
+        };
+
+        var request = new { correo = "conflicto@example.test", contrasena = "Abc12345", nombre = "Prueba", cedula };
+        var conflict = await Json(await client.PostAsJsonAsync("/api/auth/registro", request), HttpStatusCode.Conflict);
+        Assert.Equal("CEDULA_EXISTENTE", conflict.GetProperty("codigo").GetString());
+        var errors = conflict.GetProperty("errors").GetProperty("cedula");
+        Assert.NotEmpty(errors.EnumerateArray());
+        Assert.DoesNotContain(cedula, conflict.GetRawText());
+
+        var duplicate = await Json(await client.PostAsJsonAsync("/api/auth/registro",
+            request with { correo = "otro-importado@example.test" }), HttpStatusCode.Conflict);
+        Assert.Equal("CEDULA_EXISTENTE", duplicate.GetProperty("codigo").GetString());
+        Assert.False(App.Identity.Accounts.ContainsKey("otro-importado@example.test"));
+        Assert.Equal(CitizenId, await WithDb(db => db.Users.Where(x => x.Cedula == cedula).Select(x => x.Id).SingleAsync()));
     }
 
     [IntegrationFact]

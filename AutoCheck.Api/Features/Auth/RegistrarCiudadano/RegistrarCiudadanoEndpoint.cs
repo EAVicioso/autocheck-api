@@ -10,7 +10,8 @@ public static class RegistrarCiudadanoEndpoint
 {
     public static void MapRegistrarCiudadano(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/registro", HandleAsync).AllowAnonymous().Document<RegistrationResponse>("RegistrarCiudadano", "CU-01 / PA-01 / RS-09", 201).Validated<RegisterRequest>();
+        endpoints.MapPost("/registro", HandleAsync).AllowAnonymous().Document<RegistrationResponse>("RegistrarCiudadano", "CU-01 / PA-01 / RS-09", 201).Validated<RegisterRequest>()
+            .WithDescription("400 indica una solicitud inválida y puede incluir errors.Cedula. 409 CEDULA_EXISTENTE incluye errors.cedula.");
     }
 
     private static async Task<Results<Created<RegistrationResponse>, ValidationProblem, ProblemHttpResult, UnauthorizedHttpResult, ForbidHttpResult>> HandleAsync(RegisterRequest r, HttpContext h, Handler handler, CancellationToken ct)

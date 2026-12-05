@@ -50,7 +50,12 @@ public sealed class Data(AutoCheckDb db, TimeProvider clock) : IData
         var user = await db.Users.SingleOrDefaultAsync(x => x.AuthId == session.AuthId, ct);
         if (user is null)
         {
-            // Reconciles a provider registration whose PostgreSQL confirmation was interrupted.
+            // An uncertain signup must be reconciled before auto-enrolling this identity.
+            if (await db.PendingCitizenRegistrations.AnyAsync(x => x.Email == email, ct))
+            {
+                throw ApiContract.Unavailable();
+            }
+
             user = new()
             {
                 AuthId = session.AuthId,

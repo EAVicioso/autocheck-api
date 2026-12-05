@@ -5,7 +5,7 @@ using System.Text;
 
 namespace AutoCheck.Api.Infrastructure;
 
-public sealed class ApiException(int status, string code, string message) : Exception(message)
+public class ApiException(int status, string code, string message) : Exception(message)
 {
     public ApiException(int status, ApiErrorCode code, string message) : this(status, code.Wire(), message) { }
     public int Status { get; } = status;

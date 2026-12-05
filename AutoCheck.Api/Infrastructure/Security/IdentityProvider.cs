@@ -60,7 +60,11 @@ public sealed class SupabaseIdentity(HttpClient http, IConfiguration configurati
         EnsureAvailable(response.StatusCode);
         if (!response.IsSuccessStatusCode)
         {
-            throw ApiContract.Invalid("No se pudo registrar la cuenta. Revisa el correo y la contraseña.");
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
+            {
+                throw new RegistrationRejectedException(ApiContract.Invalid("No se pudo registrar la cuenta. Revisa el correo y la contraseña."));
+            }
+            throw ApiContract.Unavailable();
         }
 
         using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
@@ -77,7 +81,7 @@ public sealed class SupabaseIdentity(HttpClient http, IConfiguration configurati
 
         if (identities.GetArrayLength() == 0)
         {
-            throw ApiContract.Conflict(ApiErrorCode.CorreoExistente, "El correo ya está registrado.");
+            throw new RegistrationRejectedException(ApiContract.Conflict(ApiErrorCode.CorreoExistente, "El correo ya está registrado."));
         }
 
         var needsConfirmation = !root.TryGetProperty("access_token", out var access)
@@ -176,5 +180,7 @@ public sealed class SupabaseIdentity(HttpClient http, IConfiguration configurati
         }
     }
 }
+
+internal sealed class RegistrationRejectedException(ApiException error) : ApiException(error.Status, error.Code, error.Message);
 
 public sealed class RecoveryRejectedException() : Exception("Auth rejected the password reset without applying it.");

@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -23,7 +23,8 @@ namespace AutoCheck.Api.Infrastructure.Data.Migrations
                 schema: "autocheck",
                 table: "UserAccount",
                 column: "Cedula",
-                unique: true);
+                unique: true,
+                filter: "\"Cedula\" IS NOT NULL");
 
             migrationBuilder.AddCheckConstraint(
                 name: "valid_cedula",
@@ -35,6 +36,15 @@ namespace AutoCheck.Api.Infrastructure.Data.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                LOCK TABLE autocheck."UserAccount" IN ACCESS EXCLUSIVE MODE;
+                DO $rollback$ BEGIN
+                    IF EXISTS (SELECT 1 FROM autocheck."UserAccount" WHERE "Cedula" IS NOT NULL) THEN
+                        RAISE EXCEPTION 'Preserve registered citizen documents before rollback.';
+                    END IF;
+                END $rollback$;
+                """);
+
             migrationBuilder.DropIndex(
                 name: "IX_UserAccount_Cedula",
                 schema: "autocheck",
